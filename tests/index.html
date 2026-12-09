@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tests — salle-apremont</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2em auto; max-width: 860px; color: #22302a; }
+    h1 { font-size: 1.3rem; }
+    ol { padding-left: 1.2em; line-height: 1.7; }
+    li.pass { color: #2e7d32; }
+    li.fail { color: #b3261e; font-weight: 600; }
+    #summary { margin-top: 1.2em; font-weight: 700; }
+    #summary.ok { color: #2e7d32; }
+    #summary.ko { color: #b3261e; }
+  </style>
+</head>
+<body>
+  <h1>Tests unitaires — salle-apremont</h1>
+  <p>Servir la page via un serveur http (les modules ES ne chargent pas en <code>file://</code>) :
+     <code>python3 -m http.server 8000</code> puis ouvrir
+     <code>http://localhost:8000/tests/index.html</code></p>
+  <ol id="out"></ol>
+  <p id="summary"></p>
+  <script type="module">
+    import { cases } from "./cases.mjs";
+    const out = document.getElementById("out");
+    let failed = 0;
+    for (const [name, fn] of cases) {
+      const li = document.createElement("li");
+      try {
+        await fn();
+        li.className = "pass";
+        li.textContent = "\u2713 " + name;
+      } catch (e) {
+        failed++;
+        li.className = "fail";
+        li.textContent = "\u2717 " + name + " — " + (e && e.message ? e.message : e);
+      }
+      out.appendChild(li);
+    }
+    const s = document.getElementById("summary");
+    if (failed) {
+      s.className = "ko";
+      s.textContent = failed + " / " + cases.length + " test(s) en \u00e9chec";
+      document.title = "Tests: \u00c9CHEC";
+    } else {
+      s.className = "ok";
+      s.textContent = "Tous les tests sont pass\u00e9s (" + cases.length + ")";
+      document.title = "Tests: OK";
+    }
+  </script>
+</body>
+</html>
