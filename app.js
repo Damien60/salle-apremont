@@ -213,7 +213,10 @@ function renderGrid() {
   const daySlots = days.map((d) => slotsForDay(dateKey(d), CONFIG.firstSlotHour, CONFIG.lastSlotEndHour));
   const today = new Date();
 
-  // En-tête
+  // En-tête — thead/tbody réels : les règles `#grid thead th` (fond,
+  // centrage des jours, en-tête collante) ne s'appliquent qu'à un thead
+  // élément (un tr orphelin est replacé dans un tbody implicite).
+  const thead = document.createElement("thead");
   const head = document.createElement("tr");
   const thTime = el("th", "time-col", "Heures");
   thTime.setAttribute("scope", "col");
@@ -224,17 +227,20 @@ function renderGrid() {
     th.setAttribute("scope", "col");
     head.appendChild(th);
   });
-  table.appendChild(head);
+  thead.appendChild(head);
+  table.appendChild(thead);
 
   // Lignes de créneaux
+  const tbody = document.createElement("tbody");
   for (let i = 0; i < daySlots[0].length; i++) {
     const tr = document.createElement("tr");
     const th = el("th", "time-col", slotTimeLabel(daySlots[0][i]));
     th.setAttribute("scope", "row");
     tr.appendChild(th);
     days.forEach((day, j) => tr.appendChild(buildCell(day, daySlots[j][i])));
-    table.appendChild(tr);
+    tbody.appendChild(tr);
   }
+  table.appendChild(tbody);
 
   renderMe();
   renderStats(days);

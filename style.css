@@ -149,8 +149,11 @@ main { padding: 14px 16px 24px; max-width: 1280px; margin: 0 auto; }
   overflow: auto;
   max-height: calc(100vh - 220px);
 }
-#grid { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 0.82rem; }
-#grid.week { min-width: 760px; }
+/* table-layout: fixed -> largeur des colonnes déterministe et IDENTIQUE
+   en vue semaine et vue jour (sinon la colonne "Heures" gonfle dans la
+   vue jour, qui n'a qu'une seule colonne de données) */
+#grid { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 0.82rem; table-layout: fixed; }
+#grid.week { min-width: 800px; }
 
 #grid th, #grid td {
   border-right: 1px solid var(--line);
@@ -174,7 +177,9 @@ main { padding: 14px 16px 24px; max-width: 1280px; margin: 0 auto; }
   left: 0;
   z-index: 1;
   background: var(--gray-soft);
-  min-width: 52px;
+  /* largeur fixe : c'est elle qui fixe la 1re colonne (table-layout: fixed)
+     et elle est donc la même en vue semaine et en vue jour */
+  width: 70px;
   text-align: right;
   padding: 1px 7px !important;
   font-variant-numeric: tabular-nums;
@@ -184,7 +189,9 @@ main { padding: 14px 16px 24px; max-width: 1280px; margin: 0 auto; }
   line-height: 1.4;
   white-space: nowrap;
 }
-thead .time-col { z-index: 3; }
+/* coin "Heures" : au-dessus des en-têtes de jour (z-index 2) au défilement
+   horizontal ; la spécificité doit battre `#grid thead th { z-index: 2 }` */
+#grid thead th.time-col { z-index: 3; }
 
 /* lignes compactes : 30 créneaux doivent tenir sur un écran */
 td.cell {
