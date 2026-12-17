@@ -441,9 +441,10 @@ details.more[open] { display: block; }
    ressembler à des « bandes » sombres entre les rangées occupées)
    et chips empilés */
 #gridWrap.day td.cell { height: 34px; }
-#gridWrap.day .chip { display: block; margin: 1px 0; }
-/* vue jour : chips empilées (bloc) -> le « + » reste une ligne centrée
-   sous la pile, pas à droite de la dernière */
+/* vue jour : chips empilées et CHAQUE puce centrée (bloc de largeur
+   contenue + marges auto) ; le « + » reste une ligne centrée dessous */
+#gridWrap.day .chip { display: block; width: fit-content; margin: 1px auto; }
+#gridWrap.day .chip-static { justify-content: center; }
 #gridWrap.day td.cell.empty::after { display: block; margin-left: 0; padding-top: 4px; }
 
 /* ---------- Toast ---------- */
