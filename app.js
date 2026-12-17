@@ -9,7 +9,8 @@ import {
   slotTimeLabel, slotDate, listForSlot, hasPresence, addPresence,
   removePresence, visibleAndHidden, validateName, makeBrowserId,
   countForBrowser, sha256Hex, dayLabel, weekRangeLabel, dayFullLabel,
-  dayIndex, dayHeadLabel
+  dayIndex, dayHeadLabel,
+  buildPalette, randomPaletteColor, textColorFor, isValidColor
 } from "./core.js";
 import { createStore } from "./store.js";
 
@@ -19,7 +20,8 @@ import { createStore } from "./store.js";
 const LS = {
   browserId: "salle-apremont:browserId",
   name: "salle-apremont:name",
-  view: "salle-apremont:view"
+  view: "salle-apremont:view",
+  color: "salle-apremont:color" // couleur de bulle, stable par navigateur
 };
 const UNLOCK_KEY = "salle-apremont:unlocked"; // sessionStorage (par session)
 
@@ -50,6 +52,7 @@ function getBrowserId() {
 const app = {
   browserId: getBrowserId(),
   name: "",
+  color: "",
   view: "week",
   anchor: null,
   data: { presences: [] },
@@ -57,6 +60,14 @@ const app = {
 };
 
 try { app.name = localStorage.getItem(LS.name) || ""; } catch { /* ignore */ }
+// Couleur de bulle : celle du navigateur si valide ; sinon une couleur
+// au hasard dans la palette de 256, persistée pour les prochaines sessions
+// (même navigateur => même couleur).
+try { app.color = localStorage.getItem(LS.color) || ""; } catch { app.color = ""; }
+if (!isValidColor(app.color)) {
+  app.color = randomPaletteColor();
+  try { localStorage.setItem(LS.color, app.color); } catch { /* ignore */ }
+}
 try {
   const v = localStorage.getItem(LS.view);
   if (v === "week" || v === "day") app.view = v;
@@ -106,6 +117,24 @@ async function persistData() {
 // ----------------------------------------------------------
 // Réservation : clic sur un créneau
 // ----------------------------------------------------------
+
+// Une même personne = une seule couleur : quand la couleur courante du
+// navigateur change (choix explicite ou couleur par défaut au hasard),
+// les présences déjà enregistrées de CE navigateur sont repeintes en
+// mémoire. Renvoie true si quelque chose a changé (persistance à la
+// charge de l'appelant — pas d'écriture ici, pour éviter les courses
+// avec le save de toggleSlot).
+function recolorMyPresences() {
+  let changed = false;
+  for (const p of app.data.presences) {
+    if (p.browserId === app.browserId && p.color !== app.color) {
+      p.color = app.color;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 async function toggleSlot(slot) {
   if (!app.name) {
     const ok = await askName();
@@ -119,9 +148,10 @@ async function toggleSlot(slot) {
     toast("Présence retirée sur le créneau " + slotTimeLabel(slot) + ".");
     await persistData();
   } else {
-    const res = addPresence(app.data, { slot, name: app.name, browserId: app.browserId });
+    const res = addPresence(app.data, { slot, name: app.name, browserId: app.browserId, color: app.color });
     if (!res.ok) { toast(res.error, "warn"); return; }
     app.data = res.state;
+    recolorMyPresences(); // mêmes bulles de la même couleur partout
     renderGrid();
     toast("Présence enregistrée sur le créneau " + slotTimeLabel(slot) + " (" + app.name + ").");
     await persistData();
@@ -174,6 +204,9 @@ function buildCell(day, slot) {
     td.classList.add("now");
   }
 
+  // colonne du jour courant : teinte discrète (décor)
+  if (isToday(day, now)) td.classList.add("col-today");
+
   const presences = listForSlot(app.data, slot);
   if (presences.length) td.classList.add("occupied");
   if (hasPresence(app.data, app.browserId, slot)) td.classList.add("mine");
@@ -183,6 +216,10 @@ function buildCell(day, slot) {
   for (const p of visible) {
     const own = p.browserId === app.browserId;
     const chip = el("button", "chip" + (own ? " chip-own" : ""), p.name);
+    // Fond = couleur de la personne ; texte noir ou blanc selon le
+    // contraste (textColorFor garantit >= 4.5:1 pour toute couleur).
+    chip.style.backgroundColor = p.color;
+    chip.style.color = textColorFor(p.color);
     chip.title = own
       ? "Votre présence — cliquer pour la retirer"
       : "Présence : " + p.name;
@@ -198,7 +235,14 @@ function buildCell(day, slot) {
     det.className = "more";
     const sum = el("summary", null, "+" + hidden.length);
     det.appendChild(sum);
-    for (const p of hidden) det.appendChild(el("div", "chip-static", p.name));
+    for (const p of hidden) {
+      const row = el("div", "chip-static");
+      const dot = el("span", "dot");
+      dot.style.backgroundColor = p.color;
+      row.appendChild(dot);
+      row.appendChild(document.createTextNode(p.name));
+      det.appendChild(row);
+    }
     td.appendChild(det);
   }
 
@@ -291,13 +335,69 @@ function setToday() {
 }
 
 // ----------------------------------------------------------
-// Modale prénom
+// Modale prénom (avec choix de la couleur des bulles)
 // ----------------------------------------------------------
+
+// Palette rendue une seule fois (256 boutons) ; la sélection courante
+// est marquée par la classe "sel" + aria-checked.
+let paletteBuilt = false;
+let recolorPending = false; // repeinture en mémoire en attente de save
+function buildPaletteUI() {
+  if (paletteBuilt) return;
+  paletteBuilt = true;
+  const wrap = $("#palette");
+  for (const c of buildPalette()) {
+    const b = el("button", "swatch");
+    b.type = "button";
+    b.dataset.color = c;
+    b.style.backgroundColor = c;
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", "false");
+    b.setAttribute("aria-label", "Couleur " + c);
+    b.title = c;
+    wrap.appendChild(b);
+  }
+  // Délégation : un seul écouteur pour les 256 boutons.
+  wrap.addEventListener("click", (ev) => {
+    const b = ev.target.closest("button.swatch");
+    if (b) setColor(b.dataset.color);
+  });
+}
+
+function paintPaletteSelection() {
+  for (const b of $("#palette").children) {
+    const sel = b.dataset.color === app.color;
+    b.classList.toggle("sel", sel);
+    b.setAttribute("aria-checked", sel ? "true" : "false");
+  }
+}
+
+function paintColorPreview() {
+  const prev = $("#colorPreview");
+  prev.style.backgroundColor = app.color;
+  prev.style.color = textColorFor(app.color);
+  prev.textContent = app.name || "Prénom";
+}
+
+// Change la couleur de bulle : état + persistance (même navigateur =>
+// même couleur aux prochaines sessions) + reflets visuels.
+function setColor(c) {
+  if (!isValidColor(c)) return;
+  app.color = c.toLowerCase();
+  try { localStorage.setItem(LS.color, app.color); } catch { /* ignore */ }
+  paintPaletteSelection();
+  paintColorPreview();
+}
+
 function askName() {
   return new Promise((resolve) => {
     const modal = $("#nameModal");
     const input = $("#nameInput");
     const err = $("#nameError");
+    buildPaletteUI();
+    paintPaletteSelection();
+    paintColorPreview();
+    $("#colorRandom").onclick = () => setColor(randomPaletteColor());
     $("#nameForm").onsubmit = (e) => {
       e.preventDefault();
       const res = validateName(input.value);
@@ -308,6 +408,10 @@ function askName() {
       }
       app.name = res.name;
       try { localStorage.setItem(LS.name, res.name); } catch { /* ignore */ }
+      paintColorPreview(); // aperçu avec le prénom saisi
+      // Repeindre d'éventuelles présences existantes de ce navigateur
+      // (la persistance est faite par l'appelant via recolorPending).
+      if (recolorMyPresences()) recolorPending = true;
       modal.hidden = true;
       renderMe();
       resolve(true);
@@ -379,7 +483,12 @@ async function boot() {
   };
   $("#lockBtn").onclick = lockPage;
   $("#renameBtn").onclick = async () => {
-    if (await askName()) renderGrid();
+    if (await askName()) {
+      renderGrid();
+      // Sauve seulement si des bulles ont été repeintes (pas d'écriture
+      // inutile vers jsonbin : chaque save compte dans le quota).
+      if (recolorPending) { recolorPending = false; await persistData(); }
+    }
   };
 
   if (isUnlocked()) {

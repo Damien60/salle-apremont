@@ -66,6 +66,14 @@
       <form id="nameForm">
         <input id="nameInput" type="text" maxlength="30" autocomplete="off" placeholder="Prénom">
         <div id="nameError" class="error" hidden></div>
+        <div class="color-section">
+          <div class="color-head">
+            <span>Couleur de vos bulles</span>
+            <button type="button" id="colorRandom" title="Choisir une couleur au hasard">🎲</button>
+          </div>
+          <div id="palette" class="palette" role="radiogroup" aria-label="Couleur de vos bulles"></div>
+          <p class="color-preview">Aperçu : <span id="colorPreview" class="chip">Prénom</span></p>
+        </div>
         <div class="modal-actions">
           <button id="nameCancel" type="button">Annuler</button>
           <button type="submit">Valider</button>

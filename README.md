@@ -186,6 +186,7 @@ sensibles.
   « Verrouiller » (🔒) pour changer d'utilisateur.
 
 ### Affichage
+- **Thème sombre** bleu nuit, accents teal→indigo (CSS pur, aucune dépendance).
 - **Vue semaine** par défaut (lundi → dimanche, 8 h → 23 h) ; vue **jour** (bouton
   ou bascule automatique sur petit écran, préférence mémorisée).
 - Navigation ‹ / › (semaine ou jour selon la vue) + bouton **Aujourd'hui** +
@@ -193,18 +194,30 @@ sensibles.
 - Bascule **Semaine → Jour** : si on est sur la semaine en cours, l'affichage
   s'ouvre directement sur **aujourd'hui** ; sinon sur le lundi de la semaine
   affichée.
-- Créneau occupé = **fond vert** ; créneau réservé par **vous** = vert plus foncé ;
-  créneau en cours = liseré bleu ; colonne/jour du jour = titre bleu.
+- **Chaque bulle de prénom a la couleur de sa personne** (voir § Identité) ;
+  créneau occupé = fond teinté ; créneau en cours = anneau lumineux ; colonne
+  du jour teintée + titre teal.
 - **Prénoms affichés sur une ligne** : 5 maximum (paramétrable dans `config.js`),
-  au-delà un menu déroulant **`+N`** liste les autres.
-- Votre propre prénom est en **pastille verte pleine** ; cliquer dessus (ou sur la
-  case) **retire** votre présence. Cliquer sur la case d'un créneau vous **ajoute**
-  (un créneau accepte plusieurs personnes).
+  au-delà un menu déroulant **`+N`** liste les autres (avec point de couleur).
+- Votre propre bulle est **cerclée de blanc et en gras** ; cliquer dessus (ou sur
+  la case) **retire** votre présence. Cliquer sur la case d'un créneau vous
+  **ajoute** (un créneau accepte plusieurs personnes) ; le « + » d'ajout s'affiche
+  à droite des prénoms quand la place le permet.
 - Compteur de présences/personnes sur la période affichée.
 
 ### Identité
 - **Prénom** demandé au premier usage (2 à 30 caractères, accents autorisés),
   modifiable via ✎.
+- **Couleur de bulle** : palette de **256 couleurs** (16 teintes × 16 clartés)
+  proposée dans la modale du prénom (+ bouton 🎲 pour un tirage au sort). Une
+  couleur **aléatoire est attribuée par défaut** au premier lancement, puis
+  **mémorisée par navigateur** (localStorage) : la même personne a toujours la
+  même couleur. Le texte des bulles est **noir ou blanc selon le contraste**
+  (ratio ≥ 4,5:1 garanti sur toute la palette, règle WCAG AA). Les présences
+  enregistrées avant cette fonctionnalité reçoivent une couleur de **repli
+  déterministe** dérivée de l'identifiant navigateur (aucune migration de données) ;
+  vos propres bulles sont repeintes de votre couleur courante quand vous
+  réservez ou renommez.
 - **Id de navigateur** : identifiant aléatoire stable (localStorage,
   `brw_…20 caractères`). C'est lui qui attache vos réservations à votre navigateur :
   vous ne pouvez supprimer que ce que *votre* navigateur a réservé.
@@ -222,7 +235,7 @@ sensibles.
 
 ## Tests unitaires
 
-38 cas de test dans `tests/cases.mjs` (mêmes cas Node et navigateur), couvrant :
+55 cas de test dans `tests/cases.mjs` (mêmes cas Node et navigateur), couvrant :
 
 - **dates** : lundi de la semaine, semaine complète, franchissement de mois/année,
   dates impossibles (30/02, mois 13) ;
@@ -233,6 +246,10 @@ sensibles.
   navigateur+créneau, **multi-personnes sur un même créneau**), suppression
   **ciblée par navigateur uniquement**, comptage ;
 - **affichage** : 5 visibles + `+N` masqués ;
+- **couleurs** : palette de 256 couleurs valides et distinctes, tirage au sort
+  déterministe (rng injecté), contraste texte ≥ 4,5:1 (WCAG AA) sur **toute** la
+  palette, repli déterministe par navigateur, complétion des couleurs
+  manquantes/invalides à la normalisation ;
 - **SHA-256** : 7 vecteurs de référence (vide, 56 octets, 112 octets, UTF-8,
   1000 octets…) — garantit le contrôle du code d'accès ;
 - **stores** : `LocalStore` (aller-retour, JSON corrompu) et `JsonBinStore`

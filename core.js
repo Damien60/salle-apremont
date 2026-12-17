@@ -156,23 +156,120 @@ export function validateName(raw) {
 }
 
 // ----------------------------------------------------------
-// État : { version: 1, presences: [ {id, slot, name, browserId, createdAt} ] }
+// Couleurs des bulles de présence
+// ----------------------------------------------------------
+// Palette fixe de 256 couleurs : 16 teintes × 16 clartés (25 %..85 %).
+// Générée (pas de table codée en dur) : toujours les mêmes 256 valeurs.
+export const PALETTE_HUES = 16;
+export const PALETTE_LIGHTNESS = 16;
+
+// HSL -> "#rrggbb" (h en degrés, s et l en 0..1)
+function hslToHex(h, s, l) {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const hp = ((((h % 360) + 360) % 360) / 60);
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  let r = 0, g = 0, b = 0;
+  if (hp < 1) { r = c; g = x; }
+  else if (hp < 2) { r = x; g = c; }
+  else if (hp < 3) { g = c; b = x; }
+  else if (hp < 4) { g = x; b = c; }
+  else if (hp < 5) { r = x; b = c; }
+  else { r = c; b = x; }
+  const m = l - c / 2;
+  const to = (v) => Math.round((v + m) * 255).toString(16).padStart(2, "0");
+  return "#" + to(r) + to(g) + to(b);
+}
+
+// Les 256 couleurs de la palette (ordre : teinte puis clarté croissante).
+export function buildPalette() {
+  const out = [];
+  for (let i = 0; i < PALETTE_HUES; i++) {
+    const hue = i * (360 / PALETTE_HUES);
+    for (let j = 0; j < PALETTE_LIGHTNESS; j++) {
+      out.push(hslToHex(hue, 0.75, (25 + j * 4) / 100));
+    }
+  }
+  return out;
+}
+
+// Couleur au hasard dans la palette ; rng injectable pour les tests.
+export function randomPaletteColor(rng = Math.random) {
+  const pal = buildPalette();
+  return pal[Math.floor(rng() * pal.length)];
+}
+
+// "#rrggbb" (avec ou sans majuscules) valide ?
+export function isValidColor(c) {
+  return typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);
+}
+
+// Luminance relative sRGB (0 = noir, 1 = blanc) d'un "#rrggbb".
+export function relativeLuminance(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+  if (!m) return 0;
+  const n = parseInt(m[1], 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+    const x = v / 255;
+    return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+}
+
+// Ratio de contraste WCAG 2.x entre deux couleurs "#rrggbb" (1 à 21).
+export function contrastRatio(hex1, hex2) {
+  const a = relativeLuminance(hex1);
+  const b = relativeLuminance(hex2);
+  const hi = Math.max(a, b);
+  const lo = Math.min(a, b);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+// Couleur du TEXTE lisible sur le fond `hex` : blanc ou noir pur, choisi
+// par meilleur ratio de contraste (règle du seuil (L+0.05)^2 = 0.0525,
+// soit L = 0.1791). Avec ces deux extrêmes, un ratio >= 4.5:1 est
+// atteignable pour TOUTE luminance de fond (contrôle WCAG AA texte
+// courant) — d'où le choix noir/blanc purs plutôt que quasi-noir.
+export function textColorFor(hex) {
+  return relativeLuminance(hex) <= 0.1791 ? "#ffffff" : "#000000";
+}
+
+// Couleur déterministe dérivée de l'identifiant navigateur (SHA-256) :
+// repli STABLE pour les présences héritées sans couleur (pas de
+// migration écrite : le même navigateur retombera toujours sur la
+// même teinte).
+export function colorForBrowser(browserId) {
+  const h = sha256Hex(String(browserId || ""));
+  const hue = (parseInt(h.slice(0, 8), 16) % 3600) / 10; // 0..359.9
+  const light = 40 + (parseInt(h.slice(8, 12), 16) % 3) * 12; // 40/52/64
+  return hslToHex(hue, 0.7, light / 100);
+}
+
+// ----------------------------------------------------------
+// État : { version: 1, presences: [ {id, slot, name, browserId,
+//          createdAt, color?} ] }
+// `color` ("#rrggbb") est optionnel à l'écriture des versions
+// précédentes : normalizeState le complète alors par colorForBrowser.
 // ----------------------------------------------------------
 export function normalizeState(s) {
   if (!s || typeof s !== "object" || !Array.isArray(s.presences)) {
     return { version: 1, presences: [] };
   }
-  const presences = s.presences.filter(
-    (p) =>
-      p &&
-      typeof p === "object" &&
-      typeof p.slot === "string" &&
-      parseSlotId(p.slot) !== null &&
-      typeof p.name === "string" &&
-      p.name.length > 0 &&
-      typeof p.browserId === "string" &&
-      p.browserId.length > 0
-  );
+  const presences = s.presences
+    .filter(
+      (p) =>
+        p &&
+        typeof p === "object" &&
+        typeof p.slot === "string" &&
+        parseSlotId(p.slot) !== null &&
+        typeof p.name === "string" &&
+        p.name.length > 0 &&
+        typeof p.browserId === "string" &&
+        p.browserId.length > 0
+    )
+    .map((p) => ({
+      ...p,
+      color: isValidColor(p.color) ? p.color.toLowerCase() : colorForBrowser(p.browserId)
+    }));
   return { version: 1, presences };
 }
 
@@ -181,8 +278,10 @@ export function presenceId(slot, browserId) {
 }
 
 // Ajoute la présence d'un navigateur sur un créneau.
+// `color` ("#rrggbb", optionnel) : fond de la bulle ; absent ou invalide,
+// repli déterministe colorForBrowser(browserId).
 // { ok, state, error? } — l'état d'entrée est toujours normalisé.
-export function addPresence(state, { slot, name, browserId, createdAt }) {
+export function addPresence(state, { slot, name, browserId, createdAt, color }) {
   const st = normalizeState(state);
   const nameCheck = validateName(name);
   if (!nameCheck.ok) return { ok: false, error: nameCheck.error, state: st };
@@ -196,7 +295,8 @@ export function addPresence(state, { slot, name, browserId, createdAt }) {
     slot,
     name: nameCheck.name,
     browserId,
-    createdAt: createdAt || new Date().toISOString()
+    createdAt: createdAt || new Date().toISOString(),
+    color: isValidColor(color) ? color.toLowerCase() : colorForBrowser(browserId)
   };
   const presences = [...st.presences, p].sort((a, b) => (a.slot < b.slot ? -1 : a.slot > b.slot ? 1 : 0));
   return { ok: true, state: { ...st, presences } };

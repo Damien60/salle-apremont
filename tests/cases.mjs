@@ -12,7 +12,9 @@ import {
   dayLabel, dayHeadLabel, weekRangeLabel, dayFullLabel, dayIndex,
   validateName, normalizeState, presenceId, addPresence, removePresence,
   hasPresence, listForSlot, visibleAndHidden, countForBrowser, makeBrowserId,
-  sha256Hex
+  sha256Hex,
+  buildPalette, randomPaletteColor, isValidColor, relativeLuminance,
+  contrastRatio, textColorFor, colorForBrowser
 } from "../core.js";
 import { JsonBinStore, LocalStore, createStore } from "../store.js";
 import { reconstituteJsonbin, isValidJsonbinConfig } from "../keys.js";
@@ -177,7 +179,8 @@ export const cases = [
     ok(res.ok);
     eq(res.state.presences.length, 1);
     eq(res.state.presences[0], {
-      id: presenceId(S2, B1), slot: S2, name: "Léa", browserId: B1, createdAt: "2026-12-08T07:00:00Z"
+      id: presenceId(S2, B1), slot: S2, name: "Léa", browserId: B1, createdAt: "2026-12-08T07:00:00Z",
+      color: colorForBrowser(B1)
     });
     const res2 = addPresence(res.state, { slot: S1, name: "Paul", browserId: B2, createdAt: "2026-12-08T07:00:01Z" });
     ok(res2.ok);
@@ -431,5 +434,85 @@ export const cases = [
   ["isSameDay", () => {
     ok(isSameDay(new Date(2026, 11, 8, 8, 30), new Date(2026, 11, 8, 22)));
     ok(!isSameDay(new Date(2026, 11, 8), new Date(2026, 11, 9)));
+  }],
+
+  // ---------------- couleurs des bulles ----------------
+  ["buildPalette : 256 couleurs valides et distinctes", () => {
+    const pal = buildPalette();
+    eq(pal.length, 256);
+    ok(pal.every(isValidColor), "toutes au format #rrggbb");
+    eq(new Set(pal).size, 256, "aucun doublon");
+  }],
+  ["randomPaletteColor : déterministe avec un rng injecté, toujours dans la palette", () => {
+    // rng pseudo-aléatoire déterministe (LCG)
+    const mkRng = (seed) => () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    const pal = buildPalette();
+    const c1 = randomPaletteColor(mkRng(42));
+    const c2 = randomPaletteColor(mkRng(42));
+    eq(c1, c2, "même graine -> même couleur");
+    ok(pal.includes(c1), "la couleur appartient à la palette");
+    ok(pal.includes(randomPaletteColor(mkRng(7))), "autre graine -> autre couleur valide");
+  }],
+  ["isValidColor", () => {
+    ok(isValidColor("#aabbcc"));
+    ok(isValidColor("#AABBCC"));
+    ok(!isValidColor("#fff"), "raccourci refusé");
+    ok(!isValidColor("#aabbccdd"), "alpha refusé");
+    ok(!isValidColor("red"));
+    ok(!isValidColor(""));
+    ok(!isValidColor(null));
+    ok(!isValidColor(undefined));
+  }],
+  ["relativeLuminance : noir 0, blanc 1", () => {
+    const near = (a, b) => Math.abs(a - b) < 1e-9;
+    ok(near(relativeLuminance("#000000"), 0));
+    ok(near(relativeLuminance("#ffffff"), 1));
+    ok(near(relativeLuminance("#zzz"), 0), "entrée invalide -> 0");
+  }],
+  ["contrastRatio : noir/blanc = 21, identité = 1", () => {
+    const near = (a, b) => Math.abs(a - b) < 0.01;
+    ok(near(contrastRatio("#000000", "#ffffff"), 21));
+    ok(near(contrastRatio("#ffffff", "#000000"), 21), "symétrique");
+    ok(near(contrastRatio("#123456", "#123456"), 1));
+  }],
+  ["textColorFor : noir/blanc choisis pour un contraste >= 4.5:1 sur TOUTE la palette", () => {
+    eq(textColorFor("#000000"), "#ffffff", "fond sombre -> texte blanc");
+    eq(textColorFor("#ffffff"), "#000000", "fond clair -> texte noir");
+    let worst = 21;
+    for (const c of buildPalette()) {
+      const ratio = contrastRatio(c, textColorFor(c));
+      if (ratio < worst) worst = ratio;
+      ok(ratio >= 4.5, "contraste " + ratio.toFixed(2) + " pour " + c);
+    }
+    ok(worst >= 4.5, "pire ratio palette = " + worst.toFixed(2));
+  }],
+  ["colorForBrowser : déterministe et valide (repli stable pour l'historique)", () => {
+    const c1 = colorForBrowser("navigateur-x");
+    const c2 = colorForBrowser("navigateur-x");
+    eq(c1, c2, "même navigateur -> même couleur");
+    ok(isValidColor(c1));
+    ok(isValidColor(colorForBrowser("")), "chaîne vide gérée (couleur valide)");
+  }],
+  ["normalizeState : complète les couleurs manquantes / invalides", () => {
+    const st = normalizeState({
+      presences: [
+        { id: "a", slot: S1, name: "Paul", browserId: B1 },                          // sans couleur
+        { id: "b", slot: S1, name: "Léa", browserId: B2, color: "#FF8800" },         // majuscules
+        { id: "c", slot: S1, name: "Marc", browserId: B3, color: "rouge" }           // invalide
+      ]
+    });
+    eq(st.presences[0].color, colorForBrowser(B1), "manquante -> repli déterministe");
+    eq(st.presences[1].color, "#ff8800", "valide conservée, mise en minuscules");
+    eq(st.presences[2].color, colorForBrowser(B3), "invalide -> repli déterministe");
+    eq(normalizeState(st).presences.map((p) => p.color), st.presences.map((p) => p.color),
+      "normalisation idempotente (pas de re-peinture)");
+  }],
+  ["addPresence : couleur fournie conservée, sinon repli", () => {
+    const r1 = addPresence({ presences: [] }, { slot: S1, name: "Paul", browserId: B1, color: "#00ff00" });
+    eq(r1.state.presences[0].color, "#00ff00");
+    const r2 = addPresence({ presences: [] }, { slot: S1, name: "Léa", browserId: B2, color: "pasUneCouleur" });
+    eq(r2.state.presences[0].color, colorForBrowser(B2), "invalide -> repli");
+    const r3 = addPresence({ presences: [] }, { slot: S1, name: "Marc", browserId: B3 });
+    eq(r3.state.presences[0].color, colorForBrowser(B3), "absente -> repli");
   }]
 ];
