@@ -203,7 +203,10 @@ sensibles.
   la case) **retire** votre présence. Cliquer sur la case d'un créneau vous
   **ajoute** (un créneau accepte plusieurs personnes) ; le « + » d'ajout s'affiche
   à droite des prénoms quand la place le permet.
-- Compteur de présences/personnes sur la période affichée.
+- Compteur de présences/personnes sur la période affichée ; le compteur
+  « Vous : Prénom · N créneaux » est **également limité à la période
+  affichée** (semaine ou jour) — vos créneaux d'autres semaines ne sont
+  pas comptés (ils restent bien enregistrés).
 
 ### Identité
 - **Prénom** demandé au premier usage (2 à 30 caractères, accents autorisés),

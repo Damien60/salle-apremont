@@ -8,7 +8,7 @@ import {
   mondayOf, addDays, weekDays, dayAnchorFromWeek, dateKey, slotsForDay,
   slotTimeLabel, slotDate, listForSlot, hasPresence, addPresence,
   removePresence, visibleAndHidden, validateName, makeBrowserId,
-  countForBrowser, sha256Hex, dayLabel, weekRangeLabel, dayFullLabel,
+  sha256Hex, dayLabel, weekRangeLabel, dayFullLabel,
   dayIndex, dayHeadLabel,
   buildPalette, randomPaletteColor, textColorFor, isValidColor
 } from "./core.js";
@@ -178,8 +178,15 @@ function renderRangeLabel() {
 function renderMe() {
   const label = $("#meLabel");
   if (app.name) {
-    const n = countForBrowser(app.data, app.browserId);
+    // Comptage sur la PÉRIODE AFFICHÉE (même périmètre que la ligne de
+    // stats) : compter tout le calendrier induit en erreur en naviguant
+    // entre les semaines (des créneaux hors écran comptés comme présents).
+    const slots = currentSlotSet();
+    const n = app.data.presences.filter(
+      (p) => p.browserId === app.browserId && slots.has(p.slot)
+    ).length;
     label.innerHTML = "";
+    label.title = "Vos présences sur la période affichée";
     label.append("Vous : ");
     const b = el("b", null, app.name);
     label.append(b);
@@ -187,8 +194,18 @@ function renderMe() {
     $("#renameBtn").hidden = false;
   } else {
     label.textContent = "Non identifié";
+    label.title = "";
     $("#renameBtn").hidden = true;
   }
+}
+
+// Identifiants des créneaux de la période affichée (compteur « Vous » et
+// stats partagent le même périmètre que la grille).
+function currentSlotSet() {
+  const keys = new Set(currentDays().map((d) => dateKey(d)));
+  return new Set(
+    [...keys].flatMap((k) => slotsForDay(k, CONFIG.firstSlotHour, CONFIG.lastSlotEndHour))
+  );
 }
 
 function buildCell(day, slot) {
@@ -287,7 +304,7 @@ function renderGrid() {
   table.appendChild(tbody);
 
   renderMe();
-  renderStats(days);
+  renderStats();
 }
 
 function isToday(d, today) {
@@ -296,13 +313,11 @@ function isToday(d, today) {
     d.getDate() === today.getDate();
 }
 
-function renderStats(days) {
-  const keys = new Set();
-  for (const d of days) keys.add(dateKey(d));
-  const slots = [...keys].flatMap((k) => slotsForDay(k, CONFIG.firstSlotHour, CONFIG.lastSlotEndHour));
-  const n = app.data.presences.filter((p) => slots.includes(p.slot)).length;
-  const distinct = new Set(app.data.presences.filter((p) => slots.includes(p.slot)).map((p) => p.browserId)).size;
-  $("#stats").textContent = `${n} présence${n > 1 ? "s" : ""} · ${distinct} personne${distinct > 1 ? "s" : ""} sur la période affichée`;
+function renderStats() {
+  const slots = currentSlotSet();
+  const inView = app.data.presences.filter((p) => slots.has(p.slot));
+  const distinct = new Set(inView.map((p) => p.browserId)).size;
+  $("#stats").textContent = `${inView.length} présence${inView.length > 1 ? "s" : ""} · ${distinct} personne${distinct > 1 ? "s" : ""} sur la période affichée`;
 }
 
 function render() {
